@@ -5,7 +5,7 @@ import {
   ArrowLeft, ArrowRight, Bookmark, Check,
   CircleHelp, Copy, Database, Download, FileText, FolderKanban, FolderOpen, HardDrive,
   KeyRound, LayoutGrid, Link2, LoaderCircle, Pencil, Plus, RefreshCw, Settings,
-  Redo2, Trash2, Undo2, WandSparkles, X,
+  Redo2, Trash2, Undo2, Upload, WandSparkles, X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -17,14 +17,16 @@ import {
 import { desktopStorage } from "@/lib/desktop-storage";
 import { DEFAULT_DOC_NAME_TEMPLATE, DEFAULT_JOB_FUNCTIONS, PROVIDER_OPTIONS as providerOptions } from "@/features/resume-match/constants";
 import { arrayBufferToBase64, base64ToArrayBuffer, replaceTextInWordXml } from "@/features/resume-match/docx";
+import { normalizeJobLocation, resolveJobLocation } from "@/features/resume-match/location";
+import { latestActiveResumeByFamily, mergeResumeFamilies, migrateInitialResumeCategories, normalizeResumeFamilies, sortResumeFamilies } from "@/features/resume-match/resume-family";
 import {
   adaptHistoricalBullets, contextForTerm, findConceptBySurface, keywordFromLocalMatch,
-  inferJobFunction, keywordCoverage, localDateStamp, normalizeApplicationProject, normalizeCompanyName, normalizeStoredKeywords, projectCoverage, relevantResumeLines,
+  inferJobFunction, keywordCoverage, localDateStamp, normalizeApplicationProject, normalizeCompanyName, normalizeStoredKeywords, projectCoverage, projectFieldsFromRenamedName, relevantResumeLines,
   normalizeBulletText, rematchKeywordsLocally, renderFileNameTemplate, synonymSearchConcepts, unresolvedManualTerms,
 } from "@/features/resume-match/domain";
 import type {
   ApplicationProject, ApplicationStage, BulletHistoryEntry, ConceptReviewItem, HistoricalRecommendation, Keyword, KeywordStatus, ProviderId,
-  ResumeVersion, RewriteApiData, RewriteCandidate, RewriteSuggestion,
+  ResumeFamily, ResumeVersion, RewriteApiData, RewriteCandidate, RewriteSuggestion,
   SettingsSection, ViewName, WebModelContext,
 } from "@/features/resume-match/types";
 import { LibraryPage } from "@/features/resume-match/components/LibraryPage";
@@ -67,6 +69,7 @@ export default function ResumeMatchWorkspace() {
   const [finalCheckPassed, setFinalCheckPassed] = useState(false);
   const [exportBusy, setExportBusy] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+  const pendingUploadFamilyRef = useRef<(ResumeFamily & { isNew?: boolean }) | null>(null);
   const layoutValidatorRef = useRef<((index: number, text: string) => boolean) | null>(null);
   const undoStackRef = useRef<Array<{ texts: string[]; keywords: Keyword[] }>>([]);
   const redoStackRef = useRef<Array<{ texts: string[]; keywords: Keyword[] }>>([]);
@@ -78,7 +81,13 @@ export default function ResumeMatchWorkspace() {
   const [canUndo, setCanUndo] = useState(false);
   const [canRedo, setCanRedo] = useState(false);
   const [resumes, setResumes] = useState<ResumeVersion[]>([]);
+  const [resumeFamilies, setResumeFamilies] = useState<ResumeFamily[]>([]);
   const [activeResumeId, setActiveResumeId] = useState("");
+  const [newFamilyDialogOpen, setNewFamilyDialogOpen] = useState(false);
+  const [newFamilyName, setNewFamilyName] = useState("");
+  const [uploadDialogOpen, setUploadDialogOpen] = useState(false);
+  const [uploadFamilyId, setUploadFamilyId] = useState("");
+  const [uploadNewFamilyName, setUploadNewFamilyName] = useState("");
   const [resumeStoreReady, setResumeStoreReady] = useState(false);
   const [projects, setProjects] = useState<ApplicationProject[]>([]);
   const [jobFunctions, setJobFunctions] = useState<string[]>([...DEFAULT_JOB_FUNCTIONS]);
@@ -124,7 +133,7 @@ export default function ResumeMatchWorkspace() {
       const loadedLexicon = isCurrentLexicon(snapshot.settings.lexicon)
         ? upgradeCurrentLexicon(snapshot.settings.lexicon)
         : createCurrentLexicon();
-      const loadedResumes = Array.isArray(snapshot.resumes) ? snapshot.resumes : [];
+      const loadedResumes = normalizeResumeFamilies(migrateInitialResumeCategories(Array.isArray(snapshot.resumes) ? snapshot.resumes : [], new Date().toISOString()));
       const loadedProjects = Array.isArray(snapshot.projects) ? snapshot.projects : [];
       const models = snapshot.settings.aiModels && typeof snapshot.settings.aiModels === "object"
         ? snapshot.settings.aiModels as Partial<Record<ProviderId, string>>
@@ -144,9 +153,11 @@ export default function ResumeMatchWorkspace() {
 
       setBulletHistory(Array.isArray(snapshot.bulletHistory) ? snapshot.bulletHistory as BulletHistoryEntry[] : []);
       setResumes(loadedResumes);
-      if (loadedResumes[0]) {
-        setActiveResumeId(loadedResumes[0].id);
-        setResumeTexts([...loadedResumes[0].texts]);
+      setResumeFamilies(mergeResumeFamilies(snapshot.settings.resumeFamilies, loadedResumes));
+      const defaultResume = loadedResumes.filter((resume) => !resume.archivedAt).at(-1);
+      if (defaultResume) {
+        setActiveResumeId(defaultResume.id);
+        setResumeTexts([...defaultResume.texts]);
       }
       setProjects(loadedProjects.map((project) => {
         const pendingTerms = unresolvedManualTerms(project.manualTerms || [], loadedLexicon);
@@ -186,6 +197,11 @@ export default function ResumeMatchWorkspace() {
     const timer = window.setTimeout(() => void desktopStorage.saveResumes(resumes).catch(() => showNotice("基础简历保存失败，请稍后重试")), 200);
     return () => window.clearTimeout(timer);
   }, [resumes, resumeStoreReady]);
+
+  useEffect(() => {
+    if (!resumeStoreReady) return;
+    void desktopStorage.saveSetting("resumeFamilies", resumeFamilies).catch(() => showNotice("简历分类保存失败，请稍后重试"));
+  }, [resumeFamilies, resumeStoreReady]);
 
   useEffect(() => {
     if (!projectStoreReady) return;
@@ -342,7 +358,7 @@ export default function ResumeMatchWorkspace() {
 
   const selected = useMemo(() => keywords.find((item) => item.id === selectedId) ?? keywords[0] ?? { id: "", label: "", status: "green" as const }, [keywords, selectedId]);
   const currentSuggestions = generatedSuggestions ?? [];
-  const historicalRecommendations = useMemo(() => adaptHistoricalBullets(selected, bulletHistory, currentLexicon, resumeTexts, activeResumeId), [activeResumeId, bulletHistory, currentLexicon, resumeTexts, selected]);
+  const historicalRecommendations = useMemo(() => adaptHistoricalBullets(selected, bulletHistory, currentLexicon, resumeTexts), [bulletHistory, currentLexicon, resumeTexts, selected]);
   const counts = useMemo(() => ({
     green: keywords.filter((k) => k.status === "green").length,
     yellow: keywords.filter((k) => k.status === "yellow").length,
@@ -536,7 +552,7 @@ export default function ResumeMatchWorkspace() {
   }
   function loadRewriteSuggestions(keyword: Keyword) {
     const candidates = relevantResumeLines(resumeTexts, keyword.label).map(({ text, index }) => ({ text, index }));
-    const history = adaptHistoricalBullets(keyword, bulletHistory, currentLexicon, resumeTexts, activeResumeId);
+    const history = adaptHistoricalBullets(keyword, bulletHistory, currentLexicon, resumeTexts);
     setRedTarget(candidates[0]?.index ?? 0);
     setGeneratedSuggestions(keyword.rewrites || []);
     setRewriteQuestion(history.length ? `找到 ${history.length} 条同概念历史记录` : keyword.question || (!keyword.rewrites ? "正在生成改写建议，请稍候。" : keyword.needsMoreEvidence ? "现有简历没有足够证据支持这项要求，请补充真实素材。" : ""));
@@ -557,8 +573,47 @@ export default function ResumeMatchWorkspace() {
     if (!candidates.length) return showNotice("没有找到适合改写的工作经历 Bullet");
     void requestRewrite(selected, candidates);
   }
+  function openResumeUpload(familyId = "") {
+    const family = resumeFamilies.find((item) => item.id === familyId);
+    if (family) {
+      pendingUploadFamilyRef.current = family;
+      fileRef.current?.click();
+      return;
+    }
+    setUploadFamilyId(sortResumeFamilies(resumeFamilies)[0]?.id || "__new__");
+    setUploadNewFamilyName("");
+    setUploadDialogOpen(true);
+  }
+  function startSelectedResumeUpload() {
+    if (uploadFamilyId === "__new__") {
+      const name = uploadNewFamilyName.trim();
+      if (!name) return;
+      if (resumeFamilies.some((family) => family.name.toLowerCase() === name.toLowerCase())) return showNotice("已有同名分类，请直接选择该分类");
+      pendingUploadFamilyRef.current = { id: `family-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, name, isNew: true };
+    } else {
+      const family = resumeFamilies.find((item) => item.id === uploadFamilyId);
+      if (!family) return showNotice("请先选择简历分类");
+      pendingUploadFamilyRef.current = family;
+    }
+    setUploadDialogOpen(false);
+    fileRef.current?.click();
+  }
+  function createResumeFamily() {
+    const name = newFamilyName.trim();
+    if (!name) return;
+    if (resumeFamilies.some((family) => family.name.toLowerCase() === name.toLowerCase())) {
+      showNotice("已有同名分类");
+      return;
+    }
+    setResumeFamilies((items) => [...items, { id: `family-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, name }]);
+    setNewFamilyDialogOpen(false);
+    setNewFamilyName("");
+    showNotice(`已新建“${name}”分类`);
+  }
   async function handleResumeUpload(file?: File) {
     if (!file) return;
+    const family = pendingUploadFamilyRef.current;
+    if (!family) return showNotice("请先选择简历分类");
     try {
       const mammoth = await import("mammoth");
       const buffer = await file.arrayBuffer();
@@ -566,27 +621,34 @@ export default function ResumeMatchWorkspace() {
       const lines = result.value.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
       const texts = lines.length ? lines : [result.value.trim()];
       const id = `resume-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-      const version: ResumeVersion = { id, name: file.name.replace(/\.docx?$/i, ""), fileName: file.name, texts, docxBase64: arrayBufferToBase64(buffer), uploadedAt: new Intl.DateTimeFormat("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }).format(new Date()) };
-      setResumes((items) => [...items, version]);
-      setActiveResumeId(id);
-      setResumeTexts(texts);
-      showNotice(`已新增基础简历“${version.name}”`);
+      const name = file.name;
+      const previous = resumes.filter((resume) => (resume.familyId || resume.id) === family.id && !resume.archivedAt).at(-1);
+      const version: ResumeVersion = { id, name, familyId: family.id, familyName: family.name, ...(previous ? { previousVersionId: previous.id } : {}), fileName: file.name, texts, docxBase64: arrayBufferToBase64(buffer), uploadedAt: new Intl.DateTimeFormat("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }).format(new Date()) };
+      if (family.isNew) setResumeFamilies((items) => [...items, { id: family.id, name: family.name }]);
+      setResumes((items) => [...items.map((resume) => (resume.familyId || resume.id) === family.id && !resume.archivedAt ? { ...resume, archivedAt: new Date().toISOString() } : resume), version]);
+      if (!projectReady) {
+        setActiveResumeId(id);
+        setResumeTexts(texts);
+      }
+      showNotice(previous ? `已上传“${version.name}”，并归档“${previous.name}”` : `已上传“${version.name}”到“${family.name}”分类`);
     } catch {
       showNotice("暂时无法读取这份文件，请使用 .docx 格式");
+    } finally {
+      pendingUploadFamilyRef.current = null;
     }
   }
   function selectResume(id: string) {
     const resume = resumes.find((item) => item.id === id);
-    if (!resume) return;
+    if (!resume || resume.archivedAt) return;
     setActiveResumeId(id);
     setResumeTexts([...resume.texts]);
     setProjectReady(false);
   }
-  function startNewProject(resumeId = activeResumeId) {
+  function startNewProject(resumeId?: string) {
     clearEditHistory();
     rewritePrefetchRunRef.current += 1;
     rewriteRequestsRef.current.clear();
-    const resume = resumes.find((item) => item.id === resumeId) ?? resumes[0];
+    const resume = (resumeId ? resumes.find((item) => item.id === resumeId && !item.archivedAt) : undefined) ?? latestActiveResumeByFamily(resumes).at(-1);
     const nextResumeId = resume?.id || "";
     setActiveProjectId("");
     setProjectReady(false);
@@ -611,6 +673,7 @@ export default function ResumeMatchWorkspace() {
     setView("workspace");
   }
   function openProject(project: ApplicationProject) {
+    if (project.trackingOnly) return;
     clearEditHistory();
     rewritePrefetchRunRef.current += 1;
     rewriteRequestsRef.current.clear();
@@ -642,9 +705,27 @@ export default function ResumeMatchWorkspace() {
   function useResume(id: string) {
     startNewProject(id);
   }
-  function renameResume(id: string, name: string) {
-    setResumes((items) => items.map((item) => item.id === id ? { ...item, name } : item));
-    showNotice("基础简历名称已更新");
+  function renameResumeFamily(id: string, name: string) {
+    const trimmed = name.trim();
+    if (!trimmed) return;
+    if (resumeFamilies.some((family) => family.id !== id && family.name.toLowerCase() === trimmed.toLowerCase())) {
+      showNotice("已有同名简历分类，请换一个名称");
+      return;
+    }
+    setResumes((items) => items.map((item) => (item.familyId || item.id) === id ? { ...item, familyName: trimmed } : item));
+    setResumeFamilies((items) => items.map((family) => family.id === id ? { ...family, name: trimmed } : family));
+    showNotice("简历分类名称已更新");
+  }
+  function setResumeArchived(id: string, archived: boolean) {
+    const resume = resumes.find((item) => item.id === id);
+    if (!resume) return;
+    setResumes((items) => items.map((item) => item.id === id ? { ...item, archivedAt: archived ? new Date().toISOString() : undefined } : !archived && (item.familyId || item.id) === (resume.familyId || resume.id) && !item.archivedAt ? { ...item, archivedAt: new Date().toISOString() } : item));
+    if (archived && !projectReady && activeResumeId === id) {
+      const replacement = resumes.filter((item) => item.id !== id && !item.archivedAt).at(-1);
+      setActiveResumeId(replacement?.id || "");
+      setResumeTexts(replacement ? [...replacement.texts] : []);
+    }
+    showNotice(archived ? `已归档“${resume.name}”` : `已恢复“${resume.name}”`);
   }
   function retryRewriteRecommendations() {
     if (selected.rewriteRetryUsed || rewriteRetryUsedRef.current.has(selected.id) || rewriteBusy) return;
@@ -688,13 +769,24 @@ export default function ResumeMatchWorkspace() {
       return next;
     }));
   }
+  function saveProjectName() {
+    const name = projectNameDraft.trim();
+    if (!name) return;
+    const fields = projectFieldsFromRenamedName(projectName, name);
+    setProjectName(name);
+    if (fields.companyName) setCompanyName(fields.companyName);
+    if (fields.jobTitle) setJobTitle(fields.jobTitle);
+    if (activeProjectId) updateApplicationProject(activeProjectId, { name, ...fields });
+    setEditingProjectName(false);
+  }
   function addManualProject() {
     const timestamp = new Date().toISOString();
     const id = `project-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     const project: ApplicationProject = {
       id,
       name: `${localDateStamp()}_Manual application`,
-      resumeId: activeResumeId || resumes[0]?.id || "",
+      trackingOnly: true,
+      resumeId: "",
       jdUrl: "",
       jdText: "",
       companyName: "",
@@ -712,7 +804,7 @@ export default function ResumeMatchWorkspace() {
       referral: "",
       milestones: { editing: timestamp },
       keywords: [],
-      resumeTexts: resumes.find((resume) => resume.id === (activeResumeId || resumes[0]?.id))?.texts || [],
+      resumeTexts: [],
       manualTerms: [],
       createdAt: timestamp,
       updatedAt: timestamp,
@@ -722,28 +814,47 @@ export default function ResumeMatchWorkspace() {
   }
   function deleteProject(id: string) {
     const project = projects.find((item) => item.id === id);
-    if (!project || !window.confirm(`确定删除申请项目“${project.name}”吗？此操作无法撤销。`)) return;
+    if (!project || !window.confirm(`确定删除${project.trackingOnly ? "申请记录" : "申请项目"}“${project.trackingOnly ? `${project.companyName || "未填写公司"} · ${project.jobTitle || "未填写职位"}` : project.name}”吗？此操作无法撤销。`)) return;
     setProjects((items) => items.filter((item) => item.id !== id));
     if (activeProjectId === id) {
       setActiveProjectId("");
       setProjectReady(false);
       setView("applications");
     }
-    showNotice("申请项目已删除");
+    showNotice(project.trackingOnly ? "申请记录已删除" : "申请项目已删除");
   }
   function deleteResume(id: string) {
     const resume = resumes.find((item) => item.id === id);
     if (!resume) return;
-    const usedBy = projects.filter((project) => project.resumeId === id);
+    const usedBy = projects.filter((project) => !project.trackingOnly && project.resumeId === id);
     if (usedBy.length) return showNotice(`请先删除使用这份简历的 ${usedBy.length} 个申请项目`);
     if (!window.confirm(`确定删除基础简历“${resume.name}”吗？此操作无法撤销。`)) return;
     const remaining = resumes.filter((item) => item.id !== id);
     setResumes(remaining);
     if (activeResumeId === id) {
-      setActiveResumeId(remaining[0]?.id || "");
-      setResumeTexts(remaining[0] ? [...remaining[0].texts] : []);
+      const replacement = remaining.filter((item) => !item.archivedAt).at(-1);
+      setActiveResumeId(replacement?.id || "");
+      setResumeTexts(replacement ? [...replacement.texts] : []);
     }
     showNotice("基础简历已删除");
+  }
+  function deleteResumeFamily(id: string) {
+    const versions = resumes.filter((resume) => (resume.familyId || resume.id) === id);
+    const family = resumeFamilies.find((item) => item.id === id);
+    if (!family) return;
+    const linked = projects.filter((project) => !project.trackingOnly && versions.some((resume) => resume.id === project.resumeId));
+    if (linked.length) return showNotice(`这个分类有 ${linked.length} 个申请项目；请先删除这些项目，才能删除分类和简历`);
+    const name = family.name;
+    if (!window.confirm(`确定删除“${name}”分类及其全部 ${versions.length} 份简历吗？此操作无法撤销。`)) return;
+    const remaining = resumes.filter((resume) => (resume.familyId || resume.id) !== id);
+    setResumes(remaining);
+    setResumeFamilies((items) => items.filter((item) => item.id !== id));
+    if (versions.some((resume) => resume.id === activeResumeId)) {
+      const replacement = remaining.filter((resume) => !resume.archivedAt).at(-1);
+      setActiveResumeId(replacement?.id || "");
+      setResumeTexts(replacement ? [...replacement.texts] : []);
+    }
+    showNotice(`已删除“${name}”分类及其全部简历`);
   }
   function deleteBulletHistory(id: string) {
     const entry = bulletHistory.find((item) => item.id === id);
@@ -820,12 +931,13 @@ export default function ResumeMatchWorkspace() {
         content = data.text;
         extractedTitle = data.title?.trim() || "";
         extractedCompany = data.company?.trim() || "";
-        extractedLocation = data.location?.trim() || "";
+        extractedLocation = normalizeJobLocation(data.location?.trim() || "");
         extractedDatePosted = data.datePosted?.trim() || "";
         extractedDeadline = data.deadline?.trim() || "";
         extractedEmploymentType = data.employmentType?.trim() || "";
         setJdText(content);
       }
+      extractedLocation = resolveJobLocation(extractedLocation, content);
       if (!extractedTitle) extractedTitle = content.split(/\n+/).find((line) => line.trim().length > 4)?.trim().slice(0, 90) || "New Role";
       if (!extractedCompany && jdUrl.trim()) extractedCompany = new URL(jdUrl.trim()).hostname.replace(/^www\./, "").split(".")[0].replace(/^./, (letter) => letter.toUpperCase());
       if (!extractedCompany) extractedCompany = "Company";
@@ -969,21 +1081,25 @@ export default function ResumeMatchWorkspace() {
     setRedMode("manual");
   }
   function editHistoricalRecommendation(option: HistoricalRecommendation, text: string) {
-    setRedTarget(option.targetIndex);
+    const targetIndex = option.targetIndex;
+    if (targetIndex < 0 || normalizeBulletText(resumeTexts[targetIndex] || "") !== normalizeBulletText(option.entry.sourceText || option.entry.text)) return showNotice("原 Bullet 已不在当前简历中，这条历史建议无法使用");
+    setRedTarget(targetIndex);
     setManualDraft(text);
     setEditingHistoryId(option.entry.id);
     setRedMode("manual");
   }
   function applyHistoricalRecommendation(option: HistoricalRecommendation, mode: "history" | "recommended") {
     const text = mode === "history" ? option.historicalText : option.recommendedText;
-    if (!fitsOriginalLayout(option.targetIndex, text)) return;
-    const sourceText = resumeTexts[option.targetIndex] || "";
-    const nextTexts = resumeTexts.map((item, index) => index === option.targetIndex ? text : item);
+    const targetIndex = option.targetIndex;
+    if (targetIndex < 0 || normalizeBulletText(resumeTexts[targetIndex] || "") !== normalizeBulletText(option.entry.sourceText || option.entry.text)) return showNotice("原 Bullet 已不在当前简历中，这条历史建议无法使用");
+    if (!fitsOriginalLayout(targetIndex, text)) return;
+    const sourceText = resumeTexts[targetIndex] || "";
+    const nextTexts = resumeTexts.map((item, index) => index === targetIndex ? text : item);
     const concept = currentLexicon.concepts.find((candidate) => candidate.id === selected.conceptId)
       || { id: selected.conceptId || selected.id, label: selected.label, terms: [{ value: selected.label, source: "manual" as const }] };
     const match = matchConceptToResume(selected.label, concept, nextTexts);
     const yellowEdit = match.status === "yellow" && match.resumeMatch && normalizeBulletText(option.recommendedText) !== normalizeBulletText(text) ? {
-      targetIndex: option.targetIndex,
+      targetIndex,
       phraseBefore: match.resumeMatch,
       phraseAfter: selected.label,
       beforeText: text,
@@ -998,7 +1114,7 @@ export default function ResumeMatchWorkspace() {
     setKeywords((items) => items.map((item) => item.id === selected.id ? { ...item, ...match, yellowEdit } : item));
     setBulletHistory((items) => items.map((item) => item.id === option.entry.id ? { ...item, useCount: item.useCount + 1, updatedAt: new Date().toISOString() } : item));
     if (mode === "recommended" && normalizeBulletText(option.recommendedText) !== normalizeBulletText(option.historicalText)) {
-      recordBulletHistory(selected, option.recommendedText, { sourceText, sourceIndex: option.targetIndex, origin: "synonym", incrementUse: true });
+      recordBulletHistory(selected, option.recommendedText, { sourceText, sourceIndex: targetIndex, origin: "synonym", incrementUse: true });
     }
     setRedDialogOpen(false);
     showNotice(mode === "history" ? "已采用历史记录" : "已采用按当前关键词生成的推荐修改");
@@ -1088,16 +1204,17 @@ export default function ResumeMatchWorkspace() {
     return result;
   }
   function prepareExport() {
-    const unresolved = keywords.find((item) => item.status === "yellow" || item.status === "red");
-    if (unresolved) {
-      setSelectedId(unresolved.id);
-      setKeywordReviewStarted(true);
-      if (unresolved.status === "red") loadRewriteSuggestions(unresolved);
-      else setKeywordCardOpen(true);
-      showNotice("请先处理或忽略所有待调整关键词，再导出 Word");
-      return;
-    }
     setFinalCheckPassed(true);
+  }
+  function continueKeywordReview() {
+    setFinalCheckPassed(false);
+    const unresolved = keywords.find((item) => item.status === "yellow" || item.status === "red");
+    if (!unresolved) return;
+    setSelectedId(unresolved.id);
+    setKeywordReviewStarted(true);
+    if (unresolved.status === "red") loadRewriteSuggestions(unresolved);
+    else setKeywordCardOpen(true);
+    window.setTimeout(() => document.querySelector<HTMLElement>(`[data-keyword-id="${unresolved.id}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" }), 0);
   }
   function addManualTerm() {
     const text = window.getSelection()?.toString().trim();
@@ -1274,12 +1391,13 @@ export default function ResumeMatchWorkspace() {
     jobTitle: jobTitle || "职位名称",
     date: localDateStamp(),
   })}.docx`;
+  const recentProjects = projects.filter((project) => !project.trackingOnly).sort((left, right) => right.updatedAt.localeCompare(left.updatedAt)).slice(0, 5);
 
   return (
     <main className="app-shell">
       <header className="topbar">
         <button className="brand" onClick={() => setView("applications")}><span className="brand-mark">R</span><span>ResumeMatch</span></button>
-        <div className="project-title">{view === "workspace" ? <><button className="icon-btn" aria-label="返回项目列表" onClick={() => setView("applications")}><ArrowLeft /></button><div><div className="title-row">{editingProjectName ? <span className="project-name-editor"><input autoFocus value={projectNameDraft} onChange={(event) => setProjectNameDraft(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && projectNameDraft.trim()) { setProjectName(projectNameDraft.trim()); setEditingProjectName(false); } if (event.key === "Escape") setEditingProjectName(false); }} /><button onClick={() => { if (projectNameDraft.trim()) setProjectName(projectNameDraft.trim()); setEditingProjectName(false); }}>保存</button></span> : <><strong>{projectReady ? projectName : "新建申请项目"}</strong>{projectReady && <button className="rename-project" aria-label="重命名项目" onClick={() => { setProjectNameDraft(projectName); setEditingProjectName(true); }}><Pencil /></button>}</>}{projectReady && <span className="saved"><HardDrive /> 已保存到本机</span>}</div><span className="subtle">{resumeName ? `基于简历版本：${resumeName}` : "请先上传基础简历"}</span></div></> : <><LayoutGrid /><div><div className="title-row"><strong>{view === "applications" ? "申请项目" : view === "resumes" ? "基础简历" : "Bullet 素材库"}</strong></div><span className="subtle">本机个人工作区</span></div></>}</div>
+        <div className="project-title">{view === "workspace" ? <><button className="icon-btn" aria-label="返回项目列表" onClick={() => setView("applications")}><ArrowLeft /></button><div><div className="title-row">{editingProjectName ? <span className="project-name-editor"><input autoFocus value={projectNameDraft} onChange={(event) => setProjectNameDraft(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") saveProjectName(); if (event.key === "Escape") setEditingProjectName(false); }} /><button onClick={saveProjectName}>保存</button></span> : <><strong>{projectReady ? projectName : "新建申请项目"}</strong>{projectReady && <button className="rename-project" aria-label="重命名项目" onClick={() => { setProjectNameDraft(projectName); setEditingProjectName(true); }}><Pencil /></button>}</>}{projectReady && <span className="saved"><HardDrive /> 已保存到本机</span>}</div><span className="subtle">{resumeName ? `基于简历版本：${resumeName}` : "请先上传基础简历"}</span></div></> : <><LayoutGrid /><div><div className="title-row"><strong>{view === "applications" ? "申请项目" : view === "resumes" ? "基础简历" : "Bullet 素材库"}</strong></div><span className="subtle">本机个人工作区</span></div></>}</div>
         <div className="top-actions"><Button variant="outline" className={`ai-settings-trigger ${aiConnected ? "connected" : ""}`} onClick={() => setAiSettingsOpen(true)}><Settings />设置</Button>{view === "workspace" && projectReady && <>
           <Button variant="outline" className="delete-project-button" onClick={() => deleteProject(activeProjectId)}><Trash2 />删除项目</Button>
           <Button variant="outline" onClick={() => void rescan()} disabled={scanBusy || conceptReviewBusy}><RefreshCw className={scanBusy || conceptReviewBusy ? "animate-spin" : ""} />{conceptReviewBusy ? "正在整理新增词" : scanBusy ? "匹配中" : "重新匹配"}</Button>
@@ -1290,12 +1408,12 @@ export default function ResumeMatchWorkspace() {
       <div className="body-grid">
         <aside className="sidebar">
           <nav><button className={`nav-item ${view === "applications" || view === "workspace" ? "active" : ""}`} onClick={() => setView("applications")}><FolderKanban />申请项目<span className="nav-count">{projects.length}</span></button><button className={`nav-item ${view === "resumes" ? "active" : ""}`} onClick={() => setView("resumes")}><FileText />基础简历<span className="nav-count">{resumes.length}</span></button><button className={`nav-item ${view === "favorites" ? "active" : ""}`} onClick={() => setView("favorites")}><Bookmark />Bullet 素材库<span className="nav-count">{bulletHistory.length}</span></button></nav>
-          {projects.length > 0 && <><div className="sidebar-label">最近申请</div>{[...projects].sort((left, right) => right.updatedAt.localeCompare(left.updatedAt)).slice(0, 5).map((project) => <button key={project.id} className={`application ${view === "workspace" && activeProjectId === project.id ? "active" : ""}`} onClick={() => openProject(project)}><span className="company-logo">{project.companyName.charAt(0) || "J"}</span><span><b title={project.name}>{project.name}</b><small>{project.jobTitle}</small></span><span className="progress-ring">{projectCoverage(project)}</span></button>)}</>}
+          {recentProjects.length > 0 && <><div className="sidebar-label">最近申请</div>{recentProjects.map((project) => <button key={project.id} className={`application ${view === "workspace" && activeProjectId === project.id ? "active" : ""}`} onClick={() => openProject(project)}><span><b title={project.name}>{project.name}</b><small>{project.jobTitle}</small></span><span className="progress-ring">{projectCoverage(project)}</span></button>)}</>}
           <button className="new-project" onClick={() => startNewProject()}><Plus />新建申请项目</button>
           <div className="sidebar-bottom"><div className="user-card"><span className="avatar">我</span><span><b>个人工作区</b><small>本地使用</small></span></div></div>
         </aside>
 
-        {view === "workspace" ? !projectReady ? <ProjectSetup resumes={resumes} activeResumeId={activeResumeId} onSelectResume={selectResume} jdUrl={jdUrl} setJdUrl={setJdUrl} jdText={jdText} setJdText={setJdText} onUpload={() => fileRef.current?.click()} onCreate={createProject} loading={projectLoading} /> : <section className="workspace">
+        {view === "workspace" ? !projectReady ? <ProjectSetup resumes={resumes} activeResumeId={activeResumeId} onSelectResume={selectResume} jdUrl={jdUrl} setJdUrl={setJdUrl} jdText={jdText} setJdText={setJdText} onUpload={() => openResumeUpload()} onCreate={createProject} loading={projectLoading} /> : <section className="workspace">
           <div className="workspace-toolbar">
             <div className="source-group"><span className="company-logo small">{companyName.charAt(0) || "J"}</span><div><b>{jobTitle || "职位描述"}</b><span className="source-link-row"><Link2 /><span className="source-url" title={jdUrl}>{jdUrl || "手动粘贴的 JD 正文"}</span>{jdUrl && <button className="copy-link" aria-label="复制职位链接" onClick={async () => { await navigator.clipboard.writeText(jdUrl); setLinkCopied(true); window.setTimeout(() => setLinkCopied(false), 1600); }}>{linkCopied ? <Check /> : <Copy />}</button>}</span></div></div>
             <div className="match-overview"><div><span className="score">{score}%</span><span>关键词覆盖</span></div><div className="status-stat green"><i />{counts.green} 已覆盖</div><div className="status-stat yellow"><i />{counts.yellow} 待调整</div><div className="status-stat red"><i />{counts.red} 缺失</div></div>
@@ -1315,14 +1433,14 @@ export default function ResumeMatchWorkspace() {
 
             <section className="resume-pane">
               <div className="pane-header resume-head"><div><b>{resumeName}</b><span>Word 原始版式预览 · 自动保存副本 · 原文件不会被修改</span></div><div className="resume-editor-actions"><button className="editor-history-button" title="撤销（Ctrl+Z）" aria-label="撤销" onClick={undoChange} disabled={!canUndo}><Undo2 /></button><button className="editor-history-button" title="重做（Ctrl+Shift+Z 或 Ctrl+Y）" aria-label="重做" onClick={redoChange} disabled={!canRedo}><Redo2 /></button><button className="restore-resume-button" onClick={resetResumeAndRescan} disabled={scanBusy}><RefreshCw className={scanBusy ? "animate-spin" : ""} />恢复原始简历</button></div></div>
-              <div className="resume-scroll"><WordResumePreview resume={activeResume} sourceTexts={activeResume?.texts || []} currentTexts={resumeTexts} keywords={keywords} selected={selected} renderRevision={resumeRenderRevision} onReupload={() => fileRef.current?.click()} registerLayoutValidator={registerLayoutValidator} onTextChange={handleResumeTextChange} onEditingComplete={() => setResumeRenderRevision((revision) => revision + 1)} /></div>
+              <div className="resume-scroll"><WordResumePreview resume={activeResume} sourceTexts={activeResume?.texts || []} currentTexts={resumeTexts} keywords={keywords} selected={selected} renderRevision={resumeRenderRevision} onReupload={() => openResumeUpload()} registerLayoutValidator={registerLayoutValidator} onTextChange={handleResumeTextChange} onEditingComplete={() => setResumeRenderRevision((revision) => revision + 1)} /></div>
 
               {keywordCardOpen && selected.status === "yellow" && <aside className="suggestion-card floating-suggestion" style={{ left: popupPosition.left, top: popupPosition.top }}><div className="suggestion-top"><span className="ai-icon"><WandSparkles /></span><div><b>可直接替换</b><span>应用前会按 Word 实际行宽检查</span></div><button onClick={() => setKeywordCardOpen(false)}><X /></button></div><div className="change-preview"><span>{selected.resumeMatch}</span><span className="arrow">→</span><strong>{selected.suggestion}</strong></div>{selected.guidance && <p className="rewrite-guidance">修改指南：{selected.guidance}</p>}<div className="suggestion-actions keyword-decisions"><Button variant="ghost" onClick={() => removeKeyword(selected.id)}>不是关键词</Button><Button variant="ghost" onClick={() => updateStatus(selected.id, "ignored")}>暂时忽略</Button><Button variant="ghost" onClick={() => approveKeyword(selected.id)}>无需调整</Button><Button onClick={applyYellow}><Check />应用替换</Button></div></aside>}
               {keywordCardOpen && selected.status === "green" && <aside className="keyword-state-card matched-card floating-suggestion" style={{ left: popupPosition.left, top: popupPosition.top }}><span><Check /></span><div><b>已覆盖：{selected.label}</b><p>同一词根的词性、单复数和时态变化按覆盖处理；近义词仍列为黄色。</p></div><div className="state-card-actions"><button className="state-card-action" onClick={() => removeKeyword(selected.id)}>不是关键词</button><button className="state-card-action" onClick={() => updateStatus(selected.id, "ignored")}>暂时忽略</button></div></aside>}
               {keywordCardOpen && selected.status === "ignored" && <aside className="keyword-state-card ignored-card floating-suggestion" style={{ left: popupPosition.left, top: popupPosition.top }}><span className="ignored-icon">—</span><div><b>已忽略：{selected.label}</b><p>这项目前不会计入修改清单。</p></div><button className="state-card-action" onClick={restoreKeyword}>重新考虑</button></aside>}
             </section>
           </div>
-        </section> : <LibraryPage view={view} onNewProject={() => startNewProject()} onOpenProject={openProject} onDeleteProject={deleteProject} projects={projects} onUpload={() => fileRef.current?.click()} resumes={resumes} onUseResume={useResume} onRenameResume={renameResume} onDeleteResume={deleteResume} bulletHistory={bulletHistory} onDeleteBulletHistory={deleteBulletHistory} jobFunctions={jobFunctions} onJobFunctionsChange={setJobFunctions} onUpdateProject={updateApplicationProject} onAddManualProject={addManualProject} onNotice={showNotice} />}
+        </section> : <LibraryPage view={view} onNewProject={() => startNewProject()} onOpenProject={openProject} onDeleteProject={deleteProject} projects={projects} onCreateResumeFamily={() => { setNewFamilyName(""); setNewFamilyDialogOpen(true); }} onUpload={() => openResumeUpload()} onUploadToFamily={openResumeUpload} resumeFamilies={resumeFamilies} resumes={resumes} onUseResume={useResume} onRenameResumeFamily={renameResumeFamily} onIterateResume={(id) => openResumeUpload(resumes.find((resume) => resume.id === id)?.familyId)} onSetResumeArchived={setResumeArchived} onDeleteResume={deleteResume} onDeleteResumeFamily={deleteResumeFamily} bulletHistory={bulletHistory} onDeleteBulletHistory={deleteBulletHistory} jobFunctions={jobFunctions} onJobFunctionsChange={setJobFunctions} onUpdateProject={updateApplicationProject} onAddManualProject={addManualProject} onNotice={showNotice} />}
       </div>
 
       <Dialog open={aiSettingsOpen} onOpenChange={setAiSettingsOpen}>
@@ -1373,6 +1491,8 @@ export default function ResumeMatchWorkspace() {
           </div>
         </DialogContent>
       </Dialog>
+      <Dialog open={newFamilyDialogOpen} onOpenChange={setNewFamilyDialogOpen}><DialogContent className="sm:max-w-[480px]"><DialogHeader><DialogTitle>新建简历分类</DialogTitle><DialogDescription>可以先建立空分类，之后再上传简历。</DialogDescription></DialogHeader><label className="new-resume-family-field"><span>分类名称</span><input autoFocus value={newFamilyName} onChange={(event) => setNewFamilyName(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") createResumeFamily(); }} placeholder="例如 PM、PMM 或 Strategy" /></label><div className="new-resume-family-actions"><Button variant="outline" onClick={() => setNewFamilyDialogOpen(false)}>取消</Button><Button onClick={createResumeFamily} disabled={!newFamilyName.trim()}><Plus />新建分类</Button></div></DialogContent></Dialog>
+      <Dialog open={uploadDialogOpen} onOpenChange={setUploadDialogOpen}><DialogContent className="sm:max-w-[480px]"><DialogHeader><DialogTitle>上传简历</DialogTitle><DialogDescription>选择已有分类会将新文件设为当前版本，旧版本仍会保留。</DialogDescription></DialogHeader><label className="new-resume-family-field"><span>简历分类</span><select value={uploadFamilyId} onChange={(event) => setUploadFamilyId(event.target.value)}>{sortResumeFamilies(resumeFamilies).map((family) => <option key={family.id} value={family.id}>{family.name}</option>)}<option value="__new__">新建分类…</option></select></label>{uploadFamilyId === "__new__" && <label className="new-resume-family-field"><span>新分类名称</span><input autoFocus value={uploadNewFamilyName} onChange={(event) => setUploadNewFamilyName(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") startSelectedResumeUpload(); }} placeholder="输入分类名称" /></label>}<div className="new-resume-family-actions"><Button variant="outline" onClick={() => setUploadDialogOpen(false)}>取消</Button><Button onClick={startSelectedResumeUpload} disabled={uploadFamilyId === "__new__" && !uploadNewFamilyName.trim()}><Upload />选择 Word 简历</Button></div></DialogContent></Dialog>
       <Dialog open={conceptReviewOpen} onOpenChange={setConceptReviewOpen}>
         <DialogContent className="concept-review-dialog sm:max-w-[760px]">
           <DialogHeader><DialogTitle>确认新增词归类</DialogTitle><DialogDescription>下列建议会默认采用。只需要修改你认为不正确的项目，确认后才会写入个人词库。</DialogDescription></DialogHeader>
@@ -1391,13 +1511,14 @@ export default function ResumeMatchWorkspace() {
           <div className="concept-review-footer"><span>未修改的建议会直接采用</span><Button variant="outline" onClick={() => setConceptReviewOpen(false)}>稍后处理</Button><Button onClick={confirmConceptReview}>确认并学习全部</Button></div>
         </DialogContent>
       </Dialog>
-      <Dialog open={finalCheckPassed} onOpenChange={setFinalCheckPassed}><DialogContent className="completion-dialog sm:max-w-[480px]"><div className="completion-icon"><Check /></div><DialogHeader><DialogTitle>准备导出</DialogTitle><DialogDescription>所有关键词均已处理，可以导出 Word 文件并在 Word 中进行拼写和语法检查。</DialogDescription></DialogHeader><div className="completion-summary"><span>关键词覆盖率 <b>{score}%</b></span><span>已忽略 <b>{counts.ignored}</b></span></div><div className="completion-actions"><Button variant="outline" onClick={() => setFinalCheckPassed(false)}>返回检查</Button><Button onClick={exportResume} disabled={exportBusy}><Download />{exportBusy ? "正在生成文件…" : "导出 Word"}</Button></div></DialogContent></Dialog>
+      <Dialog open={finalCheckPassed} onOpenChange={setFinalCheckPassed}><DialogContent className="completion-dialog sm:max-w-[480px]"><div className="completion-icon"><Check /></div><DialogHeader><DialogTitle>准备导出</DialogTitle><DialogDescription>{counts.yellow + counts.red > 0 ? `还有 ${counts.yellow + counts.red} 个关键词尚未处理。你可以继续检查，也可以按当前内容导出 Word。` : "所有关键词均已处理，可以导出 Word 文件并在 Word 中进行拼写和语法检查。"}</DialogDescription></DialogHeader><div className="completion-summary"><span>关键词覆盖率 <b>{score}%</b></span><span>已忽略 <b>{counts.ignored}</b></span></div><div className="completion-actions"><Button variant="outline" onClick={counts.yellow + counts.red > 0 ? continueKeywordReview : () => setFinalCheckPassed(false)}>{counts.yellow + counts.red > 0 ? "继续检查关键词" : "返回检查"}</Button><Button onClick={exportResume} disabled={exportBusy}><Download />{exportBusy ? "正在生成文件…" : "按当前内容导出"}</Button></div></DialogContent></Dialog>
       {notice && <div className="toast"><Check />{notice}</div>}
       <Dialog open={redDialogOpen} onOpenChange={setRedDialogOpen}><DialogContent className="red-dialog gap-0 overflow-hidden border-0 p-0 sm:max-w-[1040px]"><DialogHeader className="border-b px-6 py-5"><div className="dialog-kicker"><span className="red-dot" />尚未覆盖</div><DialogTitle>怎样补入 “{selected.label}”</DialogTitle><DialogDescription>每个方案都会标出改动位置。采用前请确认内容准确反映你的真实经历。</DialogDescription></DialogHeader>
-        {redMode === "choices" && <div className="option-list">{historicalRecommendations.length > 0 && <section className="history-recommendations"><header><div><b>同一关键词概念的历史记录</b><p>系统会保留历史内容，并用当前关键词生成推荐修改。</p></div><span>{historicalRecommendations.length} 条</span></header>{historicalRecommendations.map((option, index) => {
-          const target = resumeTexts[option.targetIndex] || "";
+        {redMode === "choices" && <div className="option-list">{historicalRecommendations.length > 0 && <section className="history-recommendations"><header><div><b>同一关键词概念的历史记录</b><p>只推荐原 Bullet 仍在当前简历中的记录，修改会写回原位置。</p></div><span>{historicalRecommendations.length} 条</span></header>{historicalRecommendations.map((option, index) => {
+          const targetIndex = option.targetIndex;
+          const target = resumeTexts[targetIndex] || "";
           const adapted = normalizeBulletText(option.historicalText) !== normalizeBulletText(option.recommendedText);
-          return <article className="history-recommendation" key={option.entry.id}><div className="history-recommendation-heading"><span>{index + 1}</span><div><b>{option.entry.conceptLabel}</b><small>历史关键词：{option.historicalKeyword} · 建议写入第 {option.targetIndex + 1} 条经历</small></div></div><div className="history-version"><label>历史记录</label><p>{option.historicalText}</p><small>{option.historicalText.length} 字符；采用后将按当前 Word 版式检查</small><div><button onClick={() => applyHistoricalRecommendation(option, "history")}>采用历史记录</button><button onClick={() => editHistoricalRecommendation(option, option.historicalText)}>修改</button></div></div><div className="history-version recommended"><label>推荐修改</label>{adapted ? <span className="keyword-adaptation">{option.replacedTerm} → {option.currentKeyword}</span> : <span className="keyword-adaptation">{option.hasCurrentKeyword ? "已经包含当前关键词" : "未找到可原位替换的词面"}</span>}<p>{option.recommendedText}</p><small>长度：{option.recommendedText.length} / 当前目标 {target.length || option.recommendedText.length} 字符；采用时检查实际行数</small><div><button className="primary" onClick={() => applyHistoricalRecommendation(option, "recommended")}>采用推荐修改</button><button onClick={() => editHistoricalRecommendation(option, option.recommendedText)}>修改</button></div></div></article>;
+          return <article className="history-recommendation" key={option.entry.id}><div className="history-recommendation-heading"><span>{index + 1}</span><div><b>{option.entry.conceptLabel}</b><small>历史关键词：{option.historicalKeyword}</small></div></div>{target && <p className="history-target-preview"><b>当前原文：</b>{target}</p>}<div className="history-version"><label>历史记录</label><p>{option.historicalText}</p><small>{option.historicalText.length} 字符；采用后将按当前 Word 版式检查</small><div><button onClick={() => applyHistoricalRecommendation(option, "history")}>采用历史记录</button><button onClick={() => editHistoricalRecommendation(option, option.historicalText)}>修改</button></div></div><div className="history-version recommended"><label>推荐修改</label>{adapted ? <span className="keyword-adaptation">{option.replacedTerm} → {option.currentKeyword}</span> : <span className="keyword-adaptation">{option.hasCurrentKeyword ? "已经包含当前关键词" : "未找到可原位替换的词面"}</span>}<p>{option.recommendedText}</p><small>长度：{option.recommendedText.length} / 当前目标 {target.length || option.recommendedText.length} 字符；采用时检查实际行数</small><div><button className="primary" onClick={() => applyHistoricalRecommendation(option, "recommended")}>采用推荐修改</button><button onClick={() => editHistoricalRecommendation(option, option.recommendedText)}>修改</button></div></div></article>;
         })}</section>}{rewriteBusy ? <div className="rewrite-loading"><LoaderCircle className="animate-spin" /><b>模型正在核对经历和关键词</b><p>只有现有内容能支持的事实才会进入改写建议。</p></div> : currentSuggestions.length === 0 && historicalRecommendations.length === 0 ? <div className="no-rewrite-candidates"><b>当前没有可安全采用的改写建议</b><p>{rewriteQuestion || "系统已排除姓名、联系方式、教育背景和栏目标题。你可以补充真实素材或自己编辑。"}</p></div> : currentSuggestions.map((option, index) => {
           const before = resumeTexts[option.targetIndex] || "";
           return <article key={`${option.title}-${index}`} className="rewrite-option"><span className="option-number">{index + 1}</span><span className="option-copy"><span><b>{option.title}</b><em>{option.target}</em></span><div className="diff-row before"><label>修改前</label><p><DiffText before={before} after={option.text} side="before" /></p></div><div className="diff-arrow">↓</div><div className="diff-row after"><label>修改后</label><p><DiffText before={before} after={option.text} side="after" /></p></div><small>{option.originalChars && option.maxChars ? `长度：${option.originalChars} → ${option.newChars ?? option.text.length} 字符，上限 ${option.maxChars}` : "采用后会按 Word 实际行数再次检查"}</small></span><span className="option-actions"><button className="apply-option" onClick={() => applyRed(option)}>采用</button><button onClick={() => editSuggestedRewrite(option)}>修改</button></span></article>;
@@ -1407,7 +1528,7 @@ export default function ResumeMatchWorkspace() {
         </div></div>}
         <div className="dialog-alternatives"><span>推荐不合适？</span>{historicalRecommendations.length > 0 && currentSuggestions.length === 0 ? <button onClick={requestNewRewriteSuggestions} disabled={rewriteBusy}><WandSparkles />生成新的 AI 建议</button> : <button onClick={retryRewriteRecommendations} disabled={rewriteBusy || selected.rewriteRetryUsed}><RefreshCw />{selected.rewriteRetryUsed ? "已用过换一批" : "换一批（仅一次）"}</button>}<button onClick={openManualBulletEditor}><FileText />自己编辑这条经历</button></div><div className="dialog-footer keyword-footer-actions"><button onClick={() => removeKeyword(selected.id)}>这不是关键词</button><button onClick={() => { updateStatus(selected.id, "ignored"); setRedDialogOpen(false); }}>暂时忽略</button><button onClick={() => approveKeyword(selected.id)}>无需调整，标为绿色</button><span><CircleHelp />历史推荐不会新增事实</span></div></DialogContent></Dialog>
       <Dialog open={Boolean(pendingHistorySave)} onOpenChange={(open) => { if (!open) resolvePendingHistorySave("current"); }}><DialogContent className="history-save-dialog sm:max-w-[520px]"><DialogHeader><DialogTitle>如何保存这次修改？</DialogTitle><DialogDescription>这条内容从已有历史记录继续修改而来。当前项目已经写入，你可以决定素材库如何保存。</DialogDescription></DialogHeader><div className="history-save-preview">{pendingHistorySave?.text}</div><div className="history-save-actions"><Button variant="outline" onClick={() => resolvePendingHistorySave("current")}>只用于当前项目</Button><Button variant="outline" onClick={() => resolvePendingHistorySave("update")}>更新原记录</Button><Button onClick={() => resolvePendingHistorySave("new")}>新增为另一版本</Button></div></DialogContent></Dialog>
-      <input ref={fileRef} type="file" accept=".docx" className="hidden" onChange={(event) => void handleResumeUpload(event.target.files?.[0])} />
+      <input ref={fileRef} type="file" accept=".docx" className="hidden" onChange={(event) => { void handleResumeUpload(event.target.files?.[0]); event.target.value = ""; }} />
     </main>
   );
 }

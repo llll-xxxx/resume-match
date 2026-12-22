@@ -16,7 +16,7 @@ export function base64ToArrayBuffer(base64: string) {
 
 export function replaceTextInWordXml(xml: string, replacements: { before: string; after: string }[]) {
   const documentXml = new DOMParser().parseFromString(xml, "application/xml");
-  if (documentXml.querySelector("parsererror")) throw new Error("Word 文档结构无法解析");
+  if (documentXml.getElementsByTagName("parsererror").length) throw new Error("Word 文档结构无法解析");
   const paragraphs = Array.from(documentXml.getElementsByTagName("w:p"));
 
   for (const { before, after } of replacements) {
@@ -26,25 +26,27 @@ export function replaceTextInWordXml(xml: string, replacements: { before: string
     if (!paragraph) continue;
     const textNodes = Array.from(paragraph.getElementsByTagName("w:t"));
     const paragraphText = textNodes.map((node) => node.textContent || "").join("");
-    const start = paragraphText.indexOf(needle);
-    const end = start + needle.length;
+    let prefix = 0;
+    while (prefix < needle.length && prefix < after.length && needle[prefix] === after[prefix]) prefix++;
+    let suffix = 0;
+    while (suffix < needle.length - prefix && suffix < after.length - prefix && needle[needle.length - 1 - suffix] === after[after.length - 1 - suffix]) suffix++;
+    const start = paragraphText.indexOf(needle) + prefix;
+    const end = paragraphText.indexOf(needle) + needle.length - suffix;
+    const replacement = after.slice(prefix, after.length - suffix);
+    const spans: { node: Element; start: number; end: number; value: string }[] = [];
     let offset = 0;
-    let inserted = false;
-
-    for (const textNode of textNodes) {
-      const value = textNode.textContent || "";
-      const nodeStart = offset;
-      const nodeEnd = offset + value.length;
-      offset = nodeEnd;
-      if (nodeEnd <= start || nodeStart >= end) continue;
-      const left = start >= nodeStart && start < nodeEnd ? value.slice(0, start - nodeStart) : "";
-      const right = end > nodeStart && end <= nodeEnd ? value.slice(end - nodeStart) : "";
-      if (!inserted) {
-        textNode.textContent = `${left}${after}${right}`;
-        inserted = true;
-      } else {
-        textNode.textContent = right;
-      }
+    for (const node of textNodes) {
+      const value = node.textContent || "";
+      spans.push({ node, start: offset, end: offset + value.length, value });
+      offset += value.length;
+    }
+    const overlapping = spans.filter((span) => start === end ? span.start <= start && start < span.end : span.end > start && span.start < end);
+    const affected = overlapping.length ? overlapping : spans.slice(-1);
+    const insertion = affected.reduce((best, span) => Math.min(span.end, end) - Math.max(span.start, start) >= Math.min(best.end, end) - Math.max(best.start, start) ? span : best);
+    for (const span of affected) {
+      const left = span.start < start ? span.value.slice(0, Math.min(span.value.length, start - span.start)) : "";
+      const right = span.end > end ? span.value.slice(Math.max(0, end - span.start)) : "";
+      span.node.textContent = `${left}${span === insertion ? replacement : ""}${right}`;
     }
   }
 

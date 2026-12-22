@@ -1,5 +1,6 @@
 import { findSurfaceMatch, matchConceptToResume, sameSurfaceFamily, surfacePattern, type CurrentLexicon, type LocalKeywordMatch } from "../../lib/keyword-matcher.ts";
 import type { ApplicationProject, ApplicationResult, ApplicationStage, BulletHistoryEntry, HistoricalRecommendation, Keyword } from "./types";
+import { resolveJobLocation } from "./location.ts";
 
 export function localDateStamp() {
   const now = new Date();
@@ -64,11 +65,12 @@ export function normalizeApplicationProject(project: ApplicationProject): Applic
   const result: ApplicationResult = applied ? project.applicationResult || "in_process" : "";
   return {
     ...project,
+    trackingOnly: project.trackingOnly || /_Manual application$/.test(project.name),
     companyName: normalizeCompanyName(project.companyName, project.jdUrl),
     rawCompanyName: project.rawCompanyName || project.companyName,
     jobFunction: project.jobFunction || inferJobFunction(project.jobTitle, project.jdText),
     employmentType: project.employmentType || "",
-    location: project.location || "",
+    location: resolveJobLocation(project.location || "", project.jdText || ""),
     datePosted: project.datePosted || "",
     deadline: project.deadline || "",
     priority: project.priority || "",
@@ -78,6 +80,20 @@ export function normalizeApplicationProject(project: ApplicationProject): Applic
     referral: project.referral || "",
     milestones: project.milestones || {},
     createdAt: project.createdAt || project.updatedAt,
+  };
+}
+
+export function projectFieldsFromRenamedName(previousName: string, nextName: string) {
+  const pattern = /^\d{8}_([^_]+)_(.+)$/;
+  const previous = previousName.trim().match(pattern);
+  const next = nextName.trim().match(pattern);
+  if (!previous || !next) return {};
+  const companyName = next[1].trim();
+  const jobTitle = next[2].trim();
+  if (!companyName || !jobTitle) return {};
+  return {
+    ...(previous[1] !== next[1] ? { companyName, rawCompanyName: companyName } : {}),
+    ...(previous[2] !== next[2] ? { jobTitle } : {}),
   };
 }
 
@@ -220,25 +236,21 @@ export function normalizeBulletText(text: string) {
   return text.trim().replace(/\s+/g, " ").replace(/[“”]/g, '"').replace(/[‘’]/g, "'").toLowerCase();
 }
 
-export function adaptHistoricalBullets(keyword: Keyword, history: BulletHistoryEntry[], lexicon: CurrentLexicon, resumeTexts: string[], currentResumeId?: string): HistoricalRecommendation[] {
+export function adaptHistoricalBullets(keyword: Keyword, history: BulletHistoryEntry[], lexicon: CurrentLexicon, resumeTexts: string[]): HistoricalRecommendation[] {
   if (!keyword.conceptId) return [];
   const concept = lexicon.concepts.find((candidate) => candidate.id === keyword.conceptId);
   const possibleTerms = Array.from(new Set([
     ...(concept?.terms.map((term) => term.value) || []),
     ...history.filter((entry) => entry.conceptId === keyword.conceptId).map((entry) => entry.keywordLabel),
   ])).sort((left, right) => right.length - left.length);
-  const fallbackTarget = relevantResumeLines(resumeTexts, keyword.label)[0]?.index ?? 0;
-
   return history
     .filter((entry) => entry.conceptId === keyword.conceptId)
     .sort((left, right) => right.useCount - left.useCount || right.updatedAt.localeCompare(left.updatedAt))
     .map((entry) => {
-      const exactSourceIndex = entry.sourceText ? resumeTexts.findIndex((text) => normalizeBulletText(text) === normalizeBulletText(entry.sourceText!)) : -1;
-      const targetIndex = exactSourceIndex >= 0
-        ? exactSourceIndex
-        : entry.sourceResumeId === currentResumeId && typeof entry.sourceIndex === "number" && resumeTexts[entry.sourceIndex]
-          ? entry.sourceIndex
-          : fallbackTarget;
+      const exactMatches = (source: string) => resumeTexts.flatMap((text, index) => normalizeBulletText(text) === normalizeBulletText(source) ? [index] : []);
+      const sourceMatches = entry.sourceText ? exactMatches(entry.sourceText) : [];
+      const currentMatches = sourceMatches.length === 1 ? sourceMatches : entry.sourceText ? [] : exactMatches(entry.text);
+      const targetIndex = currentMatches.length === 1 ? currentMatches[0] : -1;
       const existingCurrent = findSurfaceMatch(entry.text, keyword.label);
       const replacedTerm = existingCurrent ? undefined : possibleTerms.find((term) => findSurfaceMatch(entry.text, term));
       const recommendedText = existingCurrent || !replacedTerm
@@ -254,5 +266,6 @@ export function adaptHistoricalBullets(keyword: Keyword, history: BulletHistoryE
         replacedTerm,
         hasCurrentKeyword: Boolean(existingCurrent),
       };
-    });
+    })
+    .filter((recommendation) => recommendation.targetIndex >= 0);
 }

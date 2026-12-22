@@ -60,6 +60,60 @@
   font-size: 9px;
 }
 
+.selected-resume-version { display: block; margin-top: 8px; color: #6b7689; }
+.resume-library-page { padding: 20px 30px 18px; }
+.resume-library-page .library-header { margin-bottom: 16px; }
+.resume-library-page .library-header h1 { font-size: 25px; }
+.resume-families { display: grid; gap: 10px; max-width: 1120px; margin: 0 auto; }
+.resume-family { display: grid; grid-template-columns: minmax(280px, .72fr) minmax(0, 1.45fr); height: clamp(176px, calc((100vh - 250px) / 3), 200px); overflow: visible; background: #fff; border: 1px solid #dfe4eb; border-radius: 11px; }
+.resume-family-left { display: flex; flex-direction: column; min-width: 0; padding: 10px 13px; background: #edf3ff; border-radius: 10px 0 0 10px; border-right: 1px solid #dce6f7; }
+.resume-family-identity { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; margin-bottom: 5px; }
+.resume-family-title { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; gap: 2px; }
+.resume-family-title h2 { margin: 0; color: #1e3260; font-size: 19px; line-height: 1.2; }
+.resume-family-title > span { color: #6c7d9f; font-size: 11px; white-space: nowrap; }
+.resume-family-header-actions { display: flex; flex: none; align-items: center; gap: 4px; }
+.resume-family-header-actions button { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; color: #49639a; background: #fff; border: 1px solid #c8d5ed; border-radius: 6px; }
+.resume-family-header-actions button:hover { background: #e3ebff; border-color: #9eb2df; }
+.resume-family-header-actions button.delete-resume-family { color: #a24a4a; border-color: #ead0ce; }
+.resume-family-header-actions svg { width: 14px; height: 14px; }
+.resume-version-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 2px; }
+.resume-version-toolbar > b { color: #455b82; font-size: 13px; }
+.resume-version-switcher { position: relative; }
+.resume-version-toggle { display: inline-flex; align-items: center; gap: 6px; padding: 5px 7px; color: #3158d4; background: transparent; border: 0; border-radius: 6px; font-size: 12px; }
+.resume-version-toggle:hover { background: #dfe9ff; }
+.resume-version-toggle svg { width: 15px; height: 15px; }
+.resume-version-menu { position: absolute; top: calc(100% + 5px); right: 0; z-index: 10; width: min(330px, 75vw); padding: 5px; background: #fff; border: 1px solid #d7e0ef; border-radius: 8px; box-shadow: 0 12px 28px #24304a26; }
+.resume-version-menu button { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; padding: 9px 10px; color: #344054; text-align: left; background: transparent; border: 0; border-radius: 5px; font-size: 12px; }
+.resume-version-menu button:hover, .resume-version-menu button.selected { background: #edf3ff; }
+.resume-version-menu button span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.resume-version-menu button small { flex: none; color: #71809a; font-size: 11px; }
+.resume-version-detail { display: grid; grid-template-columns: 30px minmax(0, 1fr); align-items: center; gap: 8px; min-width: 0; padding: 5px 8px; background: #fff; border: 1px solid #d8e3f5; border-radius: 7px; }
+.resume-version-detail .file-icon { width: 30px; height: 32px; }
+.resume-version-detail h3 { margin: 0 0 5px; overflow: hidden; color: #253b62; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 650; }
+.resume-version-detail .resume-card-copy > span { color: #7b89a3; font-size: 11px; }
+.resume-version-actions { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 5px; }
+.resume-version-actions button { display: inline-flex; align-items: center; justify-content: center; gap: 4px; padding: 5px 7px; color: #3158b4; background: #fff; border: 1px solid #c5d2ea; border-radius: 6px; font-size: 11px; }
+.resume-version-actions button:hover { background: #f8faff; border-color: #91a9da; }
+.resume-version-actions svg { width: 12px; height: 12px; }
+.resume-version-actions button.danger { color: #a33f3f; border-color: #ead0ce; }
+.resume-family-projects { display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 13px 14px; }
+.resume-family-projects > h3 { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; color: #344054; font-size: 14px; }
+.resume-family-projects > h3 span { color: #8791a1; font-size: 13px; font-weight: 400; }
+.resume-family-projects > p { margin: 0; color: #929aa8; font-size: 13px; }
+.resume-family-project-grid { display: grid; flex: 1 1 auto; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: min-content; align-content: start; gap: 6px; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+.resume-family-project-grid button { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px; align-items: center; min-width: 0; padding: 7px 9px; text-align: left; color: #344054; background: #f7f9fc; border: 1px solid #e5eaf3; border-radius: 7px; }
+.resume-family-project-grid button:hover { border-color: #9caee2; background: #f0f4ff; }
+.resume-family-project-grid button b, .resume-family-project-grid button small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.resume-family-project-grid button b { font-size: 13px; font-weight: 600; }
+.resume-family-project-grid button small { grid-row: 2; color: #788396; font-size: 12px; }
+.resume-family-project-grid button svg { grid-column: 2; grid-row: 1 / 3; width: 14px; height: 14px; color: #3158d4; }
+.no-current-resume { margin: 0; padding: 16px; color: #6b7890; background: #fff; border-radius: 8px; font-size: 12px; }
+@media (max-width: 850px) { .resume-family { grid-template-columns: 1fr; height: auto; } .resume-family-left { border-right: 0; border-bottom: 1px solid #dce6f7; border-radius: 10px 10px 0 0; } .resume-family-projects { max-height: 180px; } }
+.new-resume-family-field { display: grid; gap: 8px; margin-top: 12px; color: #344054; font-size: 13px; font-weight: 600; }
+.new-resume-family-field input { width: 100%; padding: 10px 12px; border: 1px solid #cbd5e1; border-radius: 8px; font: inherit; font-weight: 400; }
+.new-resume-family-field input:focus { outline: 2px solid #9fb2eb; outline-offset: 1px; }
+.new-resume-family-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+
 .no-rewrite-candidates {
   padding: 28px;
   color: #48556a;
@@ -255,6 +309,11 @@
 .history-version > div { display: flex; gap: 7px; margin-top: 10px; }
 .history-version button { height: 29px; padding: 0 9px; color: #50607a; background: #fff; border: 1px solid #ced6e3; border-radius: 5px; font-size: 9px; font-weight: 700; }
 .history-version button.primary { color: #fff; background: #3158d4; border-color: #3158d4; }
+.history-target-picker { grid-column: 1 / -1; display: grid; gap: 6px; color: #344157; font-size: 12px; font-weight: 700; }
+.history-target-picker select { width: 100%; min-width: 0; height: 36px; padding: 0 10px; color: #303d52; background: #fff; border: 1px solid #b8c6df; border-radius: 7px; font-size: 12px; font-weight: 400; }
+.history-target-preview { grid-column: 1 / -1; margin: 0; padding: 9px 11px; color: #435168; background: #eef2f9; border-radius: 7px; font-size: 11px; line-height: 1.5; }
+.history-target-preview b { margin-right: 6px; }
+.history-version button:disabled { opacity: .45; cursor: not-allowed; }
 .keyword-adaptation { float: right; color: #6678b1; font-size: 9px; }
 .history-save-preview { padding: 13px; color: #3b485d; background: #f5f7fa; border: 1px solid #e0e5ed; border-radius: 8px; font: 11px/1.55 Arial, sans-serif; }
 .history-save-actions { display: flex; justify-content: flex-end; gap: 8px; }
@@ -274,3 +333,89 @@
 
 /* Application dashboard table — compact, filterable and status-led. */
 .application-dashboard{background:#f7f7fc}.dashboard-actions{margin-bottom:16px}.dashboard-actions h1{color:#17182a}.funnel-panel,.dashboard-filters,.application-table-panel{border-color:#e7e7f1;box-shadow:0 7px 24px rgba(45,43,92,.045)}.dashboard-filters{border-radius:12px}.dashboard-filters input,.dashboard-filters select{border-color:#e3e3ef;border-radius:18px;background:#fbfbfe}.application-table-panel{overflow:visible;background:#fff;border:1px solid #e5e5ef;border-radius:14px}.table-toolbar{height:44px;display:flex;align-items:center;justify-content:space-between;padding:0 14px;color:#89899e;border-bottom:1px solid #ededf4;font-size:10px}.table-toolbar button{display:flex;align-items:center;gap:6px;padding:6px 9px;color:#5c5c78;background:#f6f6fb;border:0;border-radius:7px;font-size:9px}.table-toolbar svg{width:13px}.application-table-wrap{max-height:calc(100vh - 430px);border:0;border-radius:0 0 14px 14px}.application-table{font-size:10px}.application-table thead{z-index:10}.application-table th{position:relative;height:42px;padding:0 10px;color:#73738e;background:#f0f0f8;border-right:0;border-bottom:1px solid #e3e3ee;font-size:9px;letter-spacing:.01em}.application-table th.actions-column{position:sticky;z-index:14;left:0;width:76px;min-width:76px;text-align:center;background:#ececf7}.application-table th:nth-child(2){position:sticky;z-index:13;left:76px;min-width:150px;background:#f0f0f8}.application-table td{height:50px;padding:7px 8px;border-right:0;border-bottom:1px solid #f0f0f5}.application-table tbody tr:nth-child(odd) td{background:#fff}.application-table tbody tr:nth-child(even) td{background:#fafafd}.application-table tbody tr:hover td{background:#f4f5fc}.application-table td.actions-column{position:sticky;z-index:5;left:0;width:76px;min-width:76px;background:#fff!important;border-right:1px solid #ededf4}.application-table td:nth-child(2){position:sticky;z-index:4;left:76px;min-width:150px;background:inherit;border-right:1px solid #ededf4}.application-table tbody tr:nth-child(even) td:nth-child(2){background:#fafafd}.application-table tbody tr:hover td:nth-child(2){background:#f4f5fc}.application-table th:nth-child(3),.application-table td:nth-child(3){min-width:290px}.application-table th:nth-child(4),.application-table td:nth-child(4){min-width:175px}.application-table th:nth-child(5),.application-table td:nth-child(5){min-width:125px}.application-table th:nth-child(6),.application-table td:nth-child(6){min-width:185px}.application-table th:nth-child(9),.application-table td:nth-child(9){min-width:100px}.application-table th:nth-child(10),.application-table td:nth-child(10){min-width:130px}.application-table th:nth-child(11),.application-table td:nth-child(11){min-width:120px}.application-table th:nth-child(13),.application-table td:nth-child(13){min-width:135px}.application-table th:nth-child(14),.application-table td:nth-child(14){min-width:145px}.application-table input{height:32px;color:#303047;background:transparent}.application-table input:hover,.application-table input:focus{background:#fff;border-color:#d6d6e5}.application-table select.pill-select{width:auto;min-width:90px;height:27px;padding:0 25px 0 10px;border:0;border-radius:14px;font-size:9px;font-weight:750}.pill-select[data-tone="muted"]{color:#89899a;background:#f1f1f5}.pill-select[data-tone="slate"]{color:#5f6374;background:#eaebf0}.pill-select[data-tone="blue"]{color:#176bb5;background:#dff1ff}.pill-select[data-tone="cyan"]{color:#087c94;background:#dff7fa}.pill-select[data-tone="violet"]{color:#6546b6;background:#eee7ff}.pill-select[data-tone="pink"]{color:#a33d78;background:#ffe5f2}.pill-select[data-tone="amber"]{color:#a56600;background:#fff0c9}.pill-select[data-tone="green"]{color:#287b3d;background:#ddf4e1}.pill-select[data-tone="red"]{color:#b33e4b;background:#ffe1e4}.application-table select.pill-select:focus{outline:2px solid rgba(58,57,161,.2)}.application-table select.pill-select:disabled{color:#aaaab7;background:#f2f2f5;opacity:1}.row-actions{display:flex;align-items:center;justify-content:center;gap:5px}.row-actions button{width:28px;height:28px;display:grid;place-items:center;color:#5657a5;background:#ededff;border:0;border-radius:8px}.row-actions button:hover{color:#fff;background:#5657c8}.row-actions button:disabled{color:#b4b4c0;background:#f1f1f4}.row-actions .row-delete{color:#bd5360;background:#fff0f1}.row-actions .row-delete:hover{color:#fff;background:#df5363}.row-actions svg{width:13px}.column-heading{display:flex;align-items:center;justify-content:space-between;gap:8px}.column-menu{position:relative}.column-menu summary{width:23px;height:23px;display:grid;place-items:center;color:#a3a3b6;border-radius:6px;cursor:pointer;list-style:none}.column-menu summary::-webkit-details-marker{display:none}.column-menu summary:hover,.column-menu.active summary{color:#3f42ae;background:#e1e2fa}.column-menu summary svg{width:12px}.column-menu[open]{z-index:40}.column-menu-panel{position:absolute;z-index:50;top:29px;right:0;width:210px;padding:12px;color:#37374d;background:#fff;border:1px solid #dedeea;border-radius:10px;box-shadow:0 14px 35px rgba(33,31,77,.18);white-space:normal}.column-menu-panel>b{display:block;margin-bottom:9px;font-size:11px}.column-sort-actions{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:10px}.column-sort-actions button,.column-clear{display:flex;align-items:center;justify-content:center;gap:5px;height:30px;color:#5c5c73;background:#f4f4f9;border:0;border-radius:7px;font-size:9px}.column-sort-actions button:hover{color:#3536a5;background:#e9eaff}.column-sort-actions svg,.column-clear svg{width:12px}.column-menu-panel label{display:grid;gap:5px;color:#89899b;font-size:8px}.column-menu-panel input{width:100%;height:32px;padding:0 8px;color:#303047;background:#fff;border:1px solid #ddddea;border-radius:7px;font-size:10px}.column-clear{width:100%;margin-top:8px;color:#9d4b55;background:#fff0f1}.resume-link{max-width:135px;padding:6px 8px;border-radius:7px}.resume-link:hover{background:#eeeeff}.coverage-cell{padding:5px 9px;color:#3e43a6;background:#ededff!important;border-radius:12px}.job-title-cell{grid-template-columns:minmax(190px,1fr) 27px 27px}
+
+/* Keep the application tracker readable and within a desktop viewport. */
+.application-dashboard{padding:20px 24px 36px}
+.dashboard-actions{margin-bottom:12px}
+.dashboard-actions>div:first-child>span{font-size:12px}
+.dashboard-actions p{font-size:14px}
+.dashboard-actions button{height:40px;font-size:13px}
+.dashboard-funnel-toggle[aria-expanded="true"]{color:#3158d4;border-color:#aab9ed;background:#edf1ff}
+.funnel-panel{padding:12px 16px;margin-bottom:12px}
+.funnel-panel>header{margin-bottom:9px}
+.funnel-panel>header b{font-size:15px}
+.funnel-panel>header span,.funnel-panel>header small{font-size:12px}
+.funnel-steps article{padding:9px 13px}
+.funnel-steps span,.funnel-steps small{font-size:12px}
+.funnel-steps b{font-size:24px}
+.rejection-summary{margin-top:9px;padding-top:8px;font-size:12px}
+.dashboard-filters{margin-bottom:12px;padding:8px}
+.dashboard-filters input,.dashboard-filters select{height:38px;font-size:13px}
+.dashboard-filters .location-filter{width:170px}
+.clear-filters{font-size:12px}
+.table-toolbar{height:42px;font-size:13px}
+.table-toolbar button{font-size:12px}
+.application-table-wrap{max-height:calc(100vh - 210px)}
+.funnel-expanded .application-table-wrap{max-height:calc(100vh - 355px)}
+.application-table{width:100%;min-width:0;table-layout:fixed;font-size:13px}
+.application-table th,.application-table td{width:auto;min-width:0!important;box-sizing:border-box}
+.application-table th{height:42px;padding:0 7px;font-size:12px}
+.application-table td{height:52px;padding:6px 5px}
+.application-table th.actions-column,.application-table td.actions-column{width:auto;min-width:0;left:0}
+.application-table th:nth-child(2),.application-table td:nth-child(2){position:static;left:auto;min-width:0}
+.application-table input,.application-table select{width:100%;min-width:0;height:36px;padding:0 5px;font-size:13px}
+.application-table input[type=date]{width:100%;min-width:0;padding:0 2px;font-size:12px}
+.application-table select.pill-select{width:100%;min-width:0;height:32px;padding:0 20px 0 8px;font-size:12px}
+.sidebar .application{grid-template-columns:minmax(0,1fr) auto;gap:8px;padding-left:10px}
+.sidebar .application>span:first-child{min-width:0}
+.job-title-cell{min-width:0;grid-template-columns:minmax(0,1fr) 24px 24px}
+.job-title-cell input{min-width:0;text-overflow:ellipsis}
+.job-title-cell svg,.row-actions svg{width:15px}
+.row-actions{gap:4px}
+.row-actions button{width:26px;height:28px}
+.column-heading{min-width:0;gap:2px}
+.column-heading>span{overflow:hidden;text-overflow:ellipsis}
+.column-menu summary{width:20px;height:24px}
+.column-menu-panel input{font-size:12px}
+@media(max-width:1250px){.application-table{min-width:1250px}}
+
+/* Resume categories fill the library viewport while each project's list scrolls locally. */
+.resume-library-page{display:flex;flex-direction:column;height:100%;min-height:0;overflow-y:auto;padding:24px clamp(22px,3vw,48px) 24px}
+.resume-library-page .library-header{width:100%;max-width:none;flex:none;align-items:flex-end;margin:0 0 22px}
+.resume-library-page .library-header h1{font-size:28px}
+.resume-library-header-actions{display:flex;align-items:center;gap:10px}
+.resume-library-header-actions button{height:40px;padding:0 16px;font-size:13px}
+.resume-families{width:100%;max-width:none;gap:14px;margin:0;grid-auto-rows:minmax(210px,auto)}
+.resume-families.three-families{flex:1;min-height:0;grid-template-rows:repeat(3,minmax(0,1fr));grid-auto-rows:auto}
+.resume-family{min-height:0;height:100%;grid-template-columns:minmax(300px,28%) minmax(0,1fr);overflow:hidden;border-radius:13px;box-shadow:0 3px 14px #26334d0a}
+.resume-family-left{min-height:0;overflow-y:auto;padding:clamp(13px,1.7vh,20px) clamp(16px,1.7vw,24px);background:#edf3ff;border-radius:12px 0 0 12px}
+.resume-family-identity{margin-bottom:clamp(10px,1.4vh,17px);gap:12px}
+.resume-family-title{gap:5px}
+.resume-family-title h2{font-size:21px;line-height:1.25}
+.resume-family-title>span{font-size:12px}
+.resume-family-header-actions{gap:6px}
+.resume-family-header-actions button{width:32px;height:32px;border-radius:8px}
+.resume-family-header-actions svg{width:15px;height:15px}
+.resume-version-toolbar{margin-bottom:7px}
+.resume-version-toolbar>b{font-size:13px}
+.resume-version-toggle{padding:6px 8px;font-size:12px}
+.resume-version-detail{grid-template-columns:36px minmax(0,1fr);gap:10px;padding:8px 10px;border-radius:8px}
+.resume-version-detail .file-icon{width:36px;height:38px}
+.resume-version-detail h3{margin-bottom:4px;font-size:13px}
+.resume-version-detail .resume-card-copy>span{font-size:12px}
+.resume-version-actions{gap:8px;margin-top:9px}
+.resume-version-actions button{min-height:30px;padding:5px 9px;font-size:12px}
+.resume-version-actions svg{width:13px;height:13px}
+.resume-family-projects{padding:clamp(15px,1.8vh,22px) clamp(18px,2vw,28px)}
+.resume-family-projects>h3{margin-bottom:12px;font-size:15px}
+.resume-family-project-grid{gap:9px}
+.resume-family-project-grid button{padding:10px 12px;border-radius:8px}
+.resume-family-project-grid button b{font-size:14px}
+.resume-family-project-grid button small{font-size:12px}
+.no-current-resume{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;font-size:12px}
+.no-current-resume button{display:inline-flex;align-items:center;gap:5px;flex:none;padding:6px 9px;color:#3158b4;background:#edf3ff;border:1px solid #c5d2ea;border-radius:6px;font-size:12px}
+.no-current-resume svg{width:13px;height:13px}
+.new-resume-family-field select{width:100%;padding:10px 12px;border:1px solid #cbd5e1;border-radius:8px;background:#fff;font:inherit;font-weight:400}
+@media(max-height:790px){.resume-library-page{padding-top:16px;padding-bottom:16px}.resume-library-page .library-header{margin-bottom:14px}.resume-families{gap:10px}.resume-family-left{padding:11px 15px}.resume-family-identity{margin-bottom:6px}.resume-family-projects{padding:11px 16px}.resume-family-projects>h3{margin-bottom:7px}.resume-version-actions{margin-top:5px}}
+@media(max-width:1080px){.resume-family{grid-template-columns:minmax(270px,32%) minmax(0,1fr)}}
+@media(max-width:850px){.resume-families.three-families{flex:none;grid-template-rows:none;grid-auto-rows:minmax(260px,auto)}.resume-family{grid-template-columns:1fr;height:auto}.resume-family-left{border-radius:12px 12px 0 0}.resume-family-projects{max-height:200px}.resume-family-project-grid{grid-template-columns:1fr}}

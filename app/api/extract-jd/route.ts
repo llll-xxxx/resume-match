@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { normalizeJobLocation, resolveJobLocation } from "@/features/resume-match/location";
 
 type JsonRecord = Record<string, unknown>;
 type ExtractedJd = {
@@ -89,7 +90,7 @@ function readJsonLd(html: string): ExtractedJd | undefined {
         return locality ? [locality] : country ? [country] : [];
       });
       const remote = String(job.jobLocationType || "").toUpperCase().includes("TELECOMMUTE");
-      const location = [...(remote ? ["Remote"] : []), ...locations].filter((value, index, values) => values.indexOf(value) === index).join("; ");
+      const location = normalizeJobLocation([...(remote ? ["Remote"] : []), ...locations].filter((value, index, values) => values.indexOf(value) === index).join("; "));
       const rawEmployment = Array.isArray(job.employmentType) ? job.employmentType[0] : job.employmentType;
       const employmentMap: Record<string, string> = { FULL_TIME: "Full-time", PART_TIME: "Part-time", CONTRACTOR: "Contract", TEMPORARY: "Contract", INTERN: "Internship", INTERNSHIP: "Internship" };
       const employmentType = typeof rawEmployment === "string" ? employmentMap[rawEmployment.toUpperCase().replace(/[ -]+/g, "_")] || rawEmployment.trim() : "";
@@ -259,12 +260,12 @@ export async function POST(request: Request) {
         const structured = readJsonLd(detailHtml);
         const heading = htmlToReadableText(detailHtml.match(/<h1\b[^>]*>([\s\S]*?)<\/h1>/i)?.[1] || "");
         const title = heading || structured?.title || "";
-        if (structured?.text && title) return NextResponse.json({ ...structured, title, company: structured.company || "Amazon" });
+        if (structured?.text && title) return NextResponse.json({ ...structured, title, company: structured.company || "Amazon", location: resolveJobLocation(structured.location || "", htmlToReadableText(detailHtml)) });
       } catch {
         // Some Amazon regions block the detail page but leave the search API open.
       }
       const result = await extractAmazon(target);
-      if (result) return NextResponse.json(result);
+      if (result) return NextResponse.json({ ...result, location: resolveJobLocation(result.location || "", result.text) });
     }
 
     const response = await fetchPublic(isGoogle ? canonicalGoogleUrl(target) : target);
@@ -279,7 +280,7 @@ export async function POST(request: Request) {
       text: text.slice(0, 50_000),
       title: specialized?.title || structured?.title || "",
       company: specialized?.company || structured?.company || (isAmazon ? "Amazon" : ""),
-      location: structured?.location || "",
+      location: resolveJobLocation(structured?.location || "", htmlToReadableText(html)) || resolveJobLocation("", text),
       datePosted: structured?.datePosted || "",
       deadline: structured?.deadline || "",
       employmentType: structured?.employmentType || "",

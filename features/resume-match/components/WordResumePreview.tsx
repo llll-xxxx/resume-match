@@ -48,8 +48,14 @@ function replaceParagraphText(paragraph: HTMLElement, text: string) {
     }
   }
   offset = 0;
-  let inserted = false;
-  nodes.forEach((textNode) => {
+  const spans = nodes.map((textNode, index) => {
+    const span = { index, start: offset, end: offset + textNode.data.length };
+    offset = span.end;
+    return span;
+  });
+  const target = spans.filter((span) => span.end > start && span.start < end).reduce((best, span) => !best || Math.min(span.end, end) - Math.max(span.start, start) >= Math.min(best.end, end) - Math.max(best.start, start) ? span : best, null as typeof spans[number] | null);
+  offset = 0;
+  nodes.forEach((textNode, index) => {
     const value = textNode.data;
     const nodeStart = offset;
     const nodeEnd = offset + value.length;
@@ -57,10 +63,9 @@ function replaceParagraphText(paragraph: HTMLElement, text: string) {
     if (nodeEnd <= start || nodeStart >= end) return;
     const left = start >= nodeStart && start < nodeEnd ? value.slice(0, start - nodeStart) : "";
     const right = end > nodeStart && end <= nodeEnd ? value.slice(end - nodeStart) : "";
-    textNode.data = inserted ? right : `${left}${replacement}${right}`;
-    inserted = true;
+    textNode.data = `${left}${index === target?.index ? replacement : ""}${right}`;
   });
-  if (!inserted) nodes[nodes.length - 1].data += replacement;
+  if (!target) nodes[nodes.length - 1].data += replacement;
 }
 
 function closestResumeParagraph(node: Node | null, host: HTMLElement) {

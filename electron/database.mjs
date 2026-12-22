@@ -125,6 +125,13 @@ export function createLocalDatabase(dataRoot) {
         .run(3, "application dashboard tracking fields", new Date().toISOString());
     });
   }
+  if (!migration.get(4)) {
+    withTransaction(db, () => {
+      db.exec("ALTER TABLE resumes ADD COLUMN metadata_json TEXT NOT NULL DEFAULT '{}'");
+      db.prepare("INSERT INTO schema_migrations(version, description, applied_at) VALUES (?, ?, ?)")
+        .run(4, "resume version families and archive status", new Date().toISOString());
+    });
+  }
   db.exec("PRAGMA optimize");
 
   const resumeSelect = db.prepare("SELECT * FROM resumes ORDER BY created_at ASC");
@@ -139,6 +146,7 @@ export function createLocalDatabase(dataRoot) {
         try { docxBase64 = readFileSync(path.join(dataRoot, row.docx_path)).toString("base64"); } catch { /* File can be re-uploaded. */ }
       }
       return {
+        ...parse(row.metadata_json, {}),
         id: row.id,
         name: row.name,
         fileName: row.file_name,
@@ -188,11 +196,12 @@ export function createLocalDatabase(dataRoot) {
     const existingIds = new Set(db.prepare("SELECT id FROM resumes").all().map((row) => row.id));
     const incomingIds = new Set();
     const upsert = db.prepare(`
-      INSERT INTO resumes(id, name, file_name, texts_json, uploaded_at, docx_path, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO resumes(id, name, file_name, texts_json, uploaded_at, docx_path, created_at, updated_at, metadata_json)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET
         name=excluded.name, file_name=excluded.file_name, texts_json=excluded.texts_json,
-        uploaded_at=excluded.uploaded_at, docx_path=excluded.docx_path, updated_at=excluded.updated_at
+        uploaded_at=excluded.uploaded_at, docx_path=excluded.docx_path, updated_at=excluded.updated_at,
+        metadata_json=excluded.metadata_json
     `);
     const prepared = resumes.map((resume) => {
       const id = safeSegment(resume.id);
@@ -207,7 +216,7 @@ export function createLocalDatabase(dataRoot) {
     });
     withTransaction(db, () => {
       for (const { resume, id, relativePath } of prepared) {
-        upsert.run(id, String(resume.name || ""), String(resume.fileName || ""), json(resume.texts || []), String(resume.uploadedAt || ""), relativePath, now, now);
+        upsert.run(id, String(resume.name || ""), String(resume.fileName || ""), json(resume.texts || []), String(resume.uploadedAt || ""), relativePath, now, now, json({ familyId: resume.familyId, familyName: resume.familyName, previousVersionId: resume.previousVersionId, archivedAt: resume.archivedAt }));
       }
       const removeRow = db.prepare("DELETE FROM resumes WHERE id = ?");
       for (const id of existingIds) if (!incomingIds.has(id)) removeRow.run(id);

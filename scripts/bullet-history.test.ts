@@ -23,14 +23,15 @@ const history: BulletHistoryEntry[] = [{
 const keyword: Keyword = { id: "keyword-1", conceptId: "data_analysis", label: "data analytics", status: "red" };
 const resumeTexts = ["NAME", "EXPERIENCE", "Company", currentText];
 
-const [recommendation] = adaptHistoricalBullets(keyword, history, createCurrentLexicon(), resumeTexts, "resume-1");
+const [recommendation] = adaptHistoricalBullets(keyword, history, createCurrentLexicon(), resumeTexts);
 assert.equal(recommendation.historicalText, historicalText);
 assert.equal(recommendation.recommendedText, "Conducted data analytics to identify customer adoption trends and guide product decisions.");
 assert.equal(recommendation.targetIndex, 3);
 assert.equal(recommendation.replacedTerm, "data analysis");
 
-const otherResume = adaptHistoricalBullets(keyword, history, createCurrentLexicon(), ["Led data programs across the organization."], "resume-2")[0];
-assert.equal(otherResume.targetIndex, 0, "source index from another resume must not be reused blindly");
+assert.deepEqual(adaptHistoricalBullets(keyword, history, createCurrentLexicon(), ["Led data programs across the organization."]), [], "a missing original bullet must not be recommended");
+assert.deepEqual(adaptHistoricalBullets(keyword, history, createCurrentLexicon(), ["NAME", "EXPERIENCE", "Company", "Led data programs across the organization."]), [], "a saved source index must not replace different text");
+assert.deepEqual(adaptHistoricalBullets(keyword, history, createCurrentLexicon(), [currentText, currentText]), [], "ambiguous duplicate bullets must not be recommended");
 
 assert.equal(keywordCoverage([]), 0, "a project without extracted keywords should stay at zero");
 assert.equal(keywordCoverage([
@@ -59,5 +60,7 @@ assert.equal(normalizedDraft.companyName, "Amazon");
 assert.equal(normalizedDraft.jobFunction, "GTM");
 assert.equal(normalizedDraft.applicationStage, "editing");
 assert.equal(normalizedDraft.applicationResult, "", "editing records must not have an application result");
+const manualRecord = normalizeApplicationProject({ ...normalizedDraft, name: "20261028_Manual application", trackingOnly: undefined });
+assert.equal(manualRecord.trackingOnly, true, "older manual records should stay out of the resume project list");
 
 console.log("bullet history tests passed");

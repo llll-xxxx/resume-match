@@ -99,9 +99,15 @@ export type Keyword = {
   source?: "base" | "manual" | "llm";
 };
 
+export type ResumeFamily = { id: string; name: string };
+
 export type ResumeVersion = {
   id: string;
   name: string;
+  familyId?: string;
+  familyName?: string;
+  previousVersionId?: string;
+  archivedAt?: string;
   fileName: string;
   texts: string[];
   uploadedAt: string;
@@ -117,6 +123,7 @@ export type ApplicationMilestones = Partial<Record<ApplicationStage | "in_proces
 export type ApplicationProject = {
   id: string;
   name: string;
+  trackingOnly?: boolean;
   resumeId: string;
   jdUrl: string;
   jdText: string;
